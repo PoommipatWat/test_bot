@@ -67,9 +67,14 @@ class IQOptionBot:
 
     def get_balance(self):
         """Get current balance"""
-        if self.api:
-            return self.api.get_balance()
-        return 0
+        try:
+            if self.api:
+                balance = self.api.get_balance()
+                return balance if balance else 0
+            return 0
+        except Exception as e:
+            self.log(f"⚠️ ไม่สามารถดึงยอดเงินได้: {str(e)}")
+            return 0
 
     def get_candles(self, pair, duration=60, count=15):
         """
@@ -256,10 +261,15 @@ class IQOptionBot:
         if not analysis or not analysis['ratio_ok'] or not analysis['low_wicks']:
             return False, None, analysis
 
-        # Get current market data to check pattern
-        current_candles = self.get_candles(pair, duration=60, count=analysis['pattern'] + 3)
+        # Check if pattern is valid
+        if not analysis['pattern'] or analysis['pattern'] <= 0:
+            return False, None, analysis
 
-        if not current_candles or len(current_candles) < analysis['pattern'] + 1:
+        # Get current market data to check pattern
+        pattern_count = max(3, analysis['pattern'] + 3)  # At least 3 candles
+        current_candles = self.get_candles(pair, duration=60, count=pattern_count)
+
+        if not current_candles or len(current_candles) < max(3, analysis['pattern'] + 1):
             return False, None, analysis
 
         # Check recent candles for trading signal
@@ -349,11 +359,21 @@ class IQOptionBot:
         self.is_trading = True
         self.log("🚀 เริ่มการเทรดอัตโนมัติ")
 
+        if not self.api:
+            self.log("❌ ไม่ได้เชื่อมต่อกับ API")
+            self.is_trading = False
+            return
+
         pairs = self.settings['pairs']
         base_amount = self.settings['amount']
 
         while self.is_trading:
             try:
+                # Check if API is still connected
+                if not self.api or not self.api.check_connect():
+                    self.log("❌ การเชื่อมต่อ API ขาดหาย กำลังหยุดการเทรด...")
+                    self.is_trading = False
+                    break
                 # Check each pair
                 for pair in pairs:
                     if not self.is_trading:
